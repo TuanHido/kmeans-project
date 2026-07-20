@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Phân cụm Sinh viên (Upload CSV)</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f8f9fa; color: #333; }
+        .header-title { font-weight: 700; color: #2c3e50; }
+        .dashboard-card { background: white; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); border: none; padding: 20px; }
+        .btn-run { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border: none; font-weight: 600; transition: transform 0.2s; }
+        .btn-run:hover { color: white; transform: translateY(-2px); box-shadow: 0 4px 10px rgba(118, 75, 162, 0.4); }
+        .cluster-card { border-left: 5px solid; transition: transform 0.2s; }
+        .cluster-card:hover { transform: translateY(-5px); }
+    </style>
+</head>
+<body class="pb-5">
+
+<nav class="navbar navbar-expand-lg navbar-dark bg-dark mb-4 shadow-sm">
+    <div class="container">
+        <a class="navbar-brand fw-bold" href="#">🎓 K-Means Clustering - Tùy biến Dữ liệu</a>
+    </div>
+</nav>
+
+<div class="container">
+    <div class="row mb-4">
+        <div class="col-12 text-center">
+            <h2 class="header-title">Phân tích Học lực qua File tải lên</h2>
+            <p class="text-muted">Chọn một file CSV (như file Kaggle) để tiến hành phân cụm K-Means</p>
+        </div>
+    </div>
+
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="dashboard-card">
+                <div class="row align-items-center mb-4 gy-3">
+                    <div class="col-md-5">
+                        <label class="form-label fw-bold mb-1">Tải lên file dữ liệu (.csv):</label>
+                        <input class="form-control" type="file" id="csvFile" accept=".csv">
+                    </div>
+                    <div class="col-md-3">
+                        <label for="kValue" class="form-label fw-bold mb-1">Số cụm (K):</label>
+                        <input type="number" id="kValue" class="form-control" value="3" min="2" max="6">
+                    </div>
+                    <div class="col-md-4 text-md-end text-start mt-4">
+                        <button id="runBtn" class="btn btn-run px-4 py-2 w-100" onclick="runAlgorithm()">
+                            ▶ Tải lên & Phân tích
+                        </button>
+                    </div>
+                </div>
+                
+                <div id="errorAlert" class="alert alert-danger d-none" role="alert"></div>
+
+                <div style="position: relative; height: 50vh; width: 100%;">
+                    <canvas id="clusterChart"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row" id="clusterInfo">
+        <div class="col-12 text-center text-muted">
+            <p><i>Kết quả sẽ hiển thị ở đây sau khi chạy thuật toán.</i></p>
+        </div>
+    </div>
+</div>
+
+<script>
+    let myChart = null;
+    const colors = ['#FF6B6B', '#4ECDC4', '#FFE66D', '#1A535C', '#8338EC', '#FF9F1C'];
+
+    async function runAlgorithm() {
+        const fileInput = document.getElementById('csvFile');
+        const kValue = document.getElementById('kValue').value;
+        const btn = document.getElementById('runBtn');
+        const errorAlert = document.getElementById('errorAlert');
+        
+        // Kiểm tra xem người dùng đã chọn file chưa
+        if (fileInput.files.length === 0) {
+            errorAlert.innerText = "Vui lòng chọn một file CSV trước khi phân tích!";
+            errorAlert.classList.remove('d-none');
+            return;
+        }
+
+        errorAlert.classList.add('d-none'); // Ẩn thông báo lỗi
+        btn.innerHTML = '⏳ Đang xử lý...';
+        btn.disabled = true;
+
+        // Đóng gói file và K vào FormData để gửi đi
+        const formData = new FormData();
+        formData.append('file', fileInput.files[0]);
+        formData.append('k', kValue);
+
+        try {
+            const response = await fetch('/api/upload_run_kmeans', {
+                method: 'POST',
+                // Chú ý: Không set 'Content-Type' ở đây, trình duyệt sẽ tự động set thành 'multipart/form-data'
+                body: formData 
+            });
+            
+            const data = await response.json();
+            
+            if (!response.ok) {
+                throw new Error(data.error || 'Lỗi không xác định từ máy chủ');
+            }
+            
+            updateChart(data.clusters);
+            updateAnalysis(data.clusters);
+        } catch (error) {
+            errorAlert.innerText = error.message;
+            errorAlert.classList.remove('d-none');
+        } finally {
+            btn.innerHTML = '▶ Tải lên & Phân tích';
+            btn.disabled = false;
+        }
+    }
+
+    // --- Hàm updateChart và updateAnalysis giữ nguyên hoàn toàn như cũ ---
+    function updateChart(clusters) {
+        const ctx = document.getElementById('clusterChart').getContext('2d');
+        if (myChart) myChart.destroy(); 
+        const datasets = [];
+        clusters.forEach((cluster, index) => {
+            const color = colors[index % colors.length];
+            datasets.push({ label: `Nhóm ${index + 1}`, data: cluster.points, backgroundColor: color, pointRadius: 4, pointHoverRadius: 6 });
+            datasets.push({ label: `Tâm cụm ${index + 1}`, data: [cluster.centroid], backgroundColor: '#2c3e50', borderColor: '#ffffff', borderWidth: 2, pointStyle: 'rectRot', pointRadius: 12, pointHoverRadius: 15 });
+        });
+        myChart = new Chart(ctx, {
+            type: 'scatter',
+            data: { datasets: datasets },
+            options: {
+                responsive: true, maintainAspectRatio: false,
+                plugins: { legend: { position: 'right' }, tooltip: { callbacks: { label: function(context) { return `Toán: ${context.parsed.x.toFixed(1)}, TB Đọc/Viết: ${context.parsed.y.toFixed(1)}`; } } } },
+                scales: { x: { title: { display: true, text: 'Điểm Toán', font: { weight: 'bold' } }, min: 0, max: 100 }, y: { title: { display: true, text: 'Điểm TB Đọc & Viết', font: { weight: 'bold' } }, min: 0, max: 100 } }
+            }
+        });
+    }
+
+    function updateAnalysis(clusters) {
+        const infoRow = document.getElementById('clusterInfo');
+        infoRow.innerHTML = ''; 
+        clusters.forEach((cluster, index) => {
+            const color = colors[index % colors.length];
+            const col = document.createElement('div');
+            col.className = 'col-md-4 col-sm-6 mb-4'; 
+            col.innerHTML = `
+                <div class="dashboard-card cluster-card h-100" style="border-left-color: ${color};">
+                    <h5 class="fw-bold" style="color: ${color}">Cụm ${index + 1}</h5>
+                    <h6 class="text-dark fw-bold mb-3">${cluster.profile}</h6>
+                    <div class="d-flex justify-content-between border-bottom pb-2 mb-2"><span class="text-muted small">Điểm Toán</span><span class="fw-bold">${cluster.avg_math}</span></div>
+                    <div class="d-flex justify-content-between border-bottom pb-2 mb-2"><span class="text-muted small">Điểm Đọc</span><span class="fw-bold">${cluster.avg_reading}</span></div>
+                    <div class="d-flex justify-content-between"><span class="text-muted small">Điểm Viết</span><span class="fw-bold">${cluster.avg_writing}</span></div>
+                </div>
+            `;
+            infoRow.appendChild(col);
+        });
+    }
+</script>
+
+</body>
+</html>
